@@ -61,11 +61,13 @@ The verification requires Bash, `curl`, `cosign`, `jq`, `sha256sum`, and GNU
   curl -fLO "$release_url/SHA256SUMS.bundle"
   curl -fLO "$release_url/THIRD_PARTY_NOTICES.txt"
 
-  workflow_identity="https://github.com/RP-ONE/rp1-chain/"
-  workflow_identity+=".github/workflows/public-binary-release.yml@refs/heads/main"
+  workflow_identity='^https://github.com/RP-ONE/'
+  workflow_identity+='(rp1-chain/.github/workflows/public-binary-release.yml'
+  workflow_identity+='|rp1-releases/.github/workflows/finalize-validator-release.yml)'
+  workflow_identity+='@refs/heads/main$'
   cosign verify-blob \
     --bundle SHA256SUMS.bundle \
-    --certificate-identity "$workflow_identity" \
+    --certificate-identity-regexp "$workflow_identity" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     SHA256SUMS
 
