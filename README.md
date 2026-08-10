@@ -17,11 +17,23 @@ When that review is complete, the intended supported validator build is:
 - `SHA256SUMS.bundle` — keyless Sigstore signature and transparency-log proof
 - `PROVENANCE.json` — source tag, private source commit, toolchain, and artifact
   digest
+- `LICENSE.txt` — approved RP1 binary licence terms
+- `THIRD_PARTY_NOTICES.txt` — notices for the exact distributed dependency set
 
 Approved builds will appear on the [releases page][releases]. Pin the exact
 version named by the RP1 network operator instead of following `latest`
 automatically. Do not use an unofficial binary while this page reports that no
 release is available.
+
+Repository safeguards are active before the first binary is published:
+
+- GitHub immutable releases lock published assets and their associated tag.
+- A no-bypass tag ruleset blocks both updates and deletions for every release
+  tag.
+- Publication uses one dedicated, repository-scoped release identity and
+  verifies those controls before and after the irreversible publish step.
+- A separate no-Contents controls credential reads immutable-release and full
+  ruleset state; it cannot upload a release or change repository contents.
 
 ## Install and verify
 
@@ -33,6 +45,7 @@ The verification requires Bash, `curl`, `cosign`, `jq`, `sha256sum`, and GNU
 ```bash
 (
   set -euo pipefail
+  export LC_ALL=C
 
   version='<version>'
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -42,9 +55,11 @@ The verification requires Bash, `curl`, `cosign`, `jq`, `sha256sum`, and GNU
   cd "$work_dir"
 
   curl -fLO "$release_url/rp1d_linux_amd64.tar.gz"
+  curl -fLO "$release_url/LICENSE.txt"
   curl -fLO "$release_url/PROVENANCE.json"
   curl -fLO "$release_url/SHA256SUMS"
   curl -fLO "$release_url/SHA256SUMS.bundle"
+  curl -fLO "$release_url/THIRD_PARTY_NOTICES.txt"
 
   workflow_identity="https://github.com/RP-ONE/rp1-chain/"
   workflow_identity+=".github/workflows/public-binary-release.yml@refs/heads/main"
@@ -54,15 +69,12 @@ The verification requires Bash, `curl`, `cosign`, `jq`, `sha256sum`, and GNU
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     SHA256SUMS
 
-  awk '
-    NF == 2 && ($2 == "PROVENANCE.json" ||
-      $2 == "rp1d_linux_amd64.tar.gz") { print }
-  ' SHA256SUMS > rp1d.SHA256
-  checksum_lines="$(wc -l < rp1d.SHA256)"
-  unique_artifacts="$(awk '{ print $2 }' rp1d.SHA256 | sort -u | wc -l)"
-  test "$checksum_lines" -eq 2
-  test "$unique_artifacts" -eq 2
-  sha256sum --check rp1d.SHA256
+  expected_files=$'LICENSE.txt\nPROVENANCE.json\nTHIRD_PARTY_NOTICES.txt\nrp1d_linux_amd64.tar.gz'
+  test "$(wc -l < SHA256SUMS)" -eq 4
+  awk 'NF != 2 { exit 1 }' SHA256SUMS
+  manifest_files="$(awk 'NF == 2 { print $2 }' SHA256SUMS | sort)"
+  test "$manifest_files" = "$expected_files"
+  sha256sum --strict --check SHA256SUMS
 
   archive_sha256="$(sha256sum rp1d_linux_amd64.tar.gz | awk '{ print $1 }')"
   jq -e \
@@ -99,14 +111,15 @@ network operator's published version. Never use production keys on a testnet.
 Release binaries are built from a version tag in the private `RP-ONE/rp1-chain`
 repository. The private build workflow:
 
-1. checks out the tagged source on an RP1-managed self-hosted runner;
+1. checks out the tagged source on a one-job JIT ephemeral RP1 runner;
 2. produces a statically linked `linux/amd64` binary;
 3. verifies the binary architecture and embedded version;
 4. records the exact source commit and build metadata in `PROVENANCE.json`;
 5. signs `SHA256SUMS` using the workflow's GitHub OIDC identity and Sigstore's
    public transparency log; and
-6. uploads only the binary archive, checksum, signature bundle, provenance,
-   and public notices to this repository.
+6. binds the archive, provenance, licence, and third-party notices into one
+   signed checksum manifest; and
+7. uploads only those six public release assets to this repository.
 
 GitHub's automatically generated source archives for releases in this
 repository contain only this public distribution repository, not the private
